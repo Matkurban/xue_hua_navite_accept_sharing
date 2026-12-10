@@ -30,14 +30,20 @@ class XueHuaNaviteAcceptSharingWeb extends XueHuaNaviteAcceptSharingPlatform {
   SharedPayload? _initialPayload;
   bool _initialChecked = false;
 
+  void _handleIncomingPayload(SharedPayload payload) {
+    if (!_initialChecked) {
+      _initialPayload ??= payload;
+    }
+    _controller.add(payload);
+  }
+
   void _initListeners() {
     try {
       _broadcastChannel = web.BroadcastChannel('xue_hua_navite_accept_sharing');
       _broadcastChannel!.onmessage = (web.MessageEvent event) {
         final payload = _parseJsEventData(event.data);
         if (payload != null && payload.isNotEmpty) {
-          _initialPayload ??= payload;
-          _controller.add(payload);
+          _handleIncomingPayload(payload);
         }
       }.toJS;
     } catch (_) {
@@ -51,27 +57,29 @@ class XueHuaNaviteAcceptSharingWeb extends XueHuaNaviteAcceptSharingPlatform {
           final messageEvent = event as web.MessageEvent;
           final payload = _parseJsEventData(messageEvent.data);
           if (payload != null && payload.isNotEmpty) {
-            _initialPayload ??= payload;
-            _controller.add(payload);
+            _handleIncomingPayload(payload);
           }
         }
       }.toJS,
     );
 
-    final swContainer = web.window.navigator.serviceWorker;
-    swContainer.addEventListener(
-      'message',
-      (web.Event event) {
-        if (event.isA<web.MessageEvent>()) {
-          final messageEvent = event as web.MessageEvent;
-          final payload = _parseJsEventData(messageEvent.data);
-          if (payload != null && payload.isNotEmpty) {
-            _initialPayload ??= payload;
-            _controller.add(payload);
+    try {
+      final swContainer = web.window.navigator.serviceWorker;
+      swContainer.addEventListener(
+        'message',
+        (web.Event event) {
+          if (event.isA<web.MessageEvent>()) {
+            final messageEvent = event as web.MessageEvent;
+            final payload = _parseJsEventData(messageEvent.data);
+            if (payload != null && payload.isNotEmpty) {
+              _handleIncomingPayload(payload);
+            }
           }
-        }
-      }.toJS,
-    );
+        }.toJS,
+      );
+    } catch (_) {
+      // ServiceWorker is unavailable in insecure contexts or restricted browsers.
+    }
   }
 
   SharedPayload? _parseJsEventData(JSAny? data) {
@@ -226,6 +234,7 @@ class XueHuaNaviteAcceptSharingWeb extends XueHuaNaviteAcceptSharingPlatform {
 
   @override
   Future<void> clearInitialSharing() async {
+    _initialChecked = true;
     _initialPayload = null;
   }
 

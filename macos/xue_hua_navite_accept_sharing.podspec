@@ -18,7 +18,7 @@ Cross-platform Flutter plugin to receive shared text, URLs, and arbitrary files 
 
   s.dependency 'FlutterMacOS'
 
-  s.platform = :osx, '11.0'
+  s.platform = :osx, '12.0'
   s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES' }
   s.swift_version = '5.0'
 end

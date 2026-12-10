@@ -47,12 +47,16 @@ class XueHuaNaviteAcceptSharingPlugin : public flutter::Plugin {
 
  private:
   void ParseInitialCommandLine();
+  void DeliverRuntimePayload(flutter::EncodableMap payload);
+  void FlushPendingEvents();
   std::optional<LRESULT> HandleWindowProc(HWND hwnd, UINT message,
                                           WPARAM wparam, LPARAM lparam);
 
   flutter::PluginRegistrarWindows *registrar_ = nullptr;
   int window_proc_id_ = -1;
+  bool has_launched_ = false;
   std::optional<flutter::EncodableMap> initial_payload_;
+  std::vector<flutter::EncodableMap> pending_events_;
   std::unique_ptr<flutter::EventSink<flutter::EncodableValue>> event_sink_;
 };
 

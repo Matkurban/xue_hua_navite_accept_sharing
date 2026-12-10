@@ -1,19 +1,23 @@
 import Flutter
 import UIKit
-import UniformTypeIdentifiers
 
 public class XueHuaNaviteAcceptSharingPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
   public static let shared = XueHuaNaviteAcceptSharingPlugin()
 
-  public static let methodChannelName = "xue_hua_navite_accept_sharing"
-  public static let eventChannelName = "xue_hua_navite_accept_sharing/events"
-  public static let sharedPayloadKey = "xue_hua_shared_payload"
-  public static let sharedCacheDirName = "shared_files"
+  public static let methodChannelName = SharingConstants.methodChannelName
+  public static let eventChannelName = SharingConstants.eventChannelName
+  public static let sharedPayloadKey = SharingConstants.sharedPayloadKey
+  public static let sharedCacheDirName = SharingConstants.sharedCacheDirName
+
+  private let appGroupStore = AppGroupPayloadStore()
+  private let fileStager = SharedFileStager()
+  private lazy var urlParser = SharingUrlParser(fileStager: fileStager)
 
   private var eventSink: FlutterEventSink?
   internal var initialPayload: [String: Any?]?
   private var pendingStreamPayloads: [[String: Any?]] = []
   private var hasLaunched = false
+  private var isLifecycleObserverRegistered = false
 
   public static func register(with registrar: FlutterPluginRegistrar) {
     let instance = XueHuaNaviteAcceptSharingPlugin.shared
@@ -30,12 +34,15 @@ public class XueHuaNaviteAcceptSharingPlugin: NSObject, FlutterPlugin, FlutterSt
     eventChannel.setStreamHandler(instance)
     registrar.addApplicationDelegate(instance)
 
-    NotificationCenter.default.addObserver(
-      instance,
-      selector: #selector(instance.onAppDidBecomeActive),
-      name: UIApplication.didBecomeActiveNotification,
-      object: nil
-    )
+    if !instance.isLifecycleObserverRegistered {
+      NotificationCenter.default.addObserver(
+        instance,
+        selector: #selector(instance.onAppDidBecomeActive),
+        name: UIApplication.didBecomeActiveNotification,
+        object: nil
+      )
+      instance.isLifecycleObserverRegistered = true
+    }
 
     // Check if an App Group payload was deposited prior to engine initialization.
     instance.checkAppGroupPayload(isInitial: true)
@@ -49,20 +56,25 @@ public class XueHuaNaviteAcceptSharingPlugin: NSObject, FlutterPlugin, FlutterSt
       result(initialPayload)
     case "clearInitialSharing":
       initialPayload = nil
-      clearAppGroupPayload()
+      appGroupStore.clearPayload()
       result(nil)
     case "cleanupTempFiles":
-      let ok = cleanupTemporaryFiles()
-      if ok {
-        result(nil)
-      } else {
-        result(
-          FlutterError(
-            code: "CLEANUP_ERROR",
-            message: "Failed to clean up temporary shared files.",
-            details: nil
-          )
-        )
+      let appGroupId = appGroupStore.resolveAppGroupId()
+      DispatchQueue.global(qos: .utility).async { [weak self] in
+        let ok = self?.fileStager.cleanupTemporaryFiles(appGroupId: appGroupId) ?? true
+        DispatchQueue.main.async {
+          if ok {
+            result(nil)
+          } else {
+            result(
+              FlutterError(
+                code: "CLEANUP_ERROR",
+                message: "Failed to clean up temporary shared files.",
+                details: nil
+              )
+            )
+          }
+        }
       }
     default:
       result(FlutterMethodNotImplemented)
@@ -121,47 +133,20 @@ public class XueHuaNaviteAcceptSharingPlugin: NSObject, FlutterPlugin, FlutterSt
   @discardableResult
   public func handleOpenURLs(_ urls: [URL], isInitial: Bool = false) -> Bool {
     var handledItems: [[String: Any?]] = []
+    var handledCustomScheme = false
 
     for url in urls {
-      if isCustomShareScheme(url) {
+      if urlParser.isCustomShareScheme(url) {
         checkAppGroupPayload(isInitial: isInitial)
-        return true
+        handledCustomScheme = true
+        continue
       }
 
-      if url.isFileURL {
-        if let item = resolveFileURL(url) {
-          handledItems.append(item)
-        }
-      } else if let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" {
-        handledItems.append([
-          "type": "url",
-          "content": url.absoluteString,
-          "mimeType": "text/uri-list",
-        ])
-      } else {
-        // Check if URL query contains shared text/url parameters
-        if let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-           let queryItems = components.queryItems, !queryItems.isEmpty {
-          let text = queryItems.first(where: { $0.name == "text" })?.value
-          let sharedUrl = queryItems.first(where: { $0.name == "url" })?.value
-          let subject = queryItems.first(where: { $0.name == "subject" || $0.name == "title" })?.value
-          if let sharedUrl = sharedUrl, !sharedUrl.isEmpty {
-            handledItems.append([
-              "type": "url",
-              "content": sharedUrl,
-              "mimeType": "text/uri-list",
-              "extra": subject != nil ? ["subject": subject!] : nil,
-            ])
-          }
-          if let text = text, !text.isEmpty {
-            handledItems.append(buildTextItem(text, subject: subject))
-          }
-        }
-      }
+      handledItems.append(contentsOf: urlParser.parseItems(from: url))
     }
 
     guard !handledItems.isEmpty else {
-      return false
+      return handledCustomScheme
     }
 
     let payload: [String: Any?] = [
@@ -176,41 +161,14 @@ public class XueHuaNaviteAcceptSharingPlugin: NSObject, FlutterPlugin, FlutterSt
   // MARK: - App Group Share Extension Support
 
   public func resolveAppGroupId() -> String {
-    if let configured = Bundle.main.object(forInfoDictionaryKey: "AppGroupId") as? String,
-       !configured.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-      return configured.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-    let bundleId = Bundle.main.bundleIdentifier ?? "com.example.app"
-    return "group.\(bundleId)"
-  }
-
-  private func isCustomShareScheme(_ url: URL) -> Bool {
-    guard let scheme = url.scheme?.lowercased() else { return false }
-    return scheme.hasPrefix("acceptsharing")
+    return appGroupStore.resolveAppGroupId()
   }
 
   public func checkAppGroupPayload(isInitial: Bool) {
-    let appGroupId = resolveAppGroupId()
-    guard let userDefaults = UserDefaults(suiteName: appGroupId),
-          let rawPayload = userDefaults.dictionary(forKey: Self.sharedPayloadKey) else {
+    guard let payload = appGroupStore.consumePayload() else {
       return
     }
-
-    userDefaults.removeObject(forKey: Self.sharedPayloadKey)
-    userDefaults.synchronize()
-
-    var payload: [String: Any?] = [:]
-    for (k, v) in rawPayload {
-      payload[k] = v
-    }
     deliverPayload(payload, isInitial: isInitial)
-  }
-
-  private func clearAppGroupPayload() {
-    let appGroupId = resolveAppGroupId()
-    guard let userDefaults = UserDefaults(suiteName: appGroupId) else { return }
-    userDefaults.removeObject(forKey: Self.sharedPayloadKey)
-    userDefaults.synchronize()
   }
 
   internal func deliverPayload(_ payload: [String: Any?], isInitial: Bool) {
@@ -241,145 +199,18 @@ public class XueHuaNaviteAcceptSharingPlugin: NSObject, FlutterPlugin, FlutterSt
     _ left: [String: Any?],
     _ right: [String: Any?]
   ) -> [String: Any?] {
-    var items: [[String: Any?]] = []
-    if let leftItems = left["items"] as? [[String: Any?]] {
-      items.append(contentsOf: leftItems)
-    } else if let leftItems = left["items"] as? [[String: Any]] {
-      items.append(contentsOf: leftItems.map { dict in
-        var out: [String: Any?] = [:]
-        for (k, v) in dict { out[k] = v }
-        return out
-      })
-    }
-    if let rightItems = right["items"] as? [[String: Any?]] {
-      items.append(contentsOf: rightItems)
-    } else if let rightItems = right["items"] as? [[String: Any]] {
-      items.append(contentsOf: rightItems.map { dict in
-        var out: [String: Any?] = [:]
-        for (k, v) in dict { out[k] = v }
-        return out
-      })
-    }
-
-    var seen = Set<String>()
-    var unique: [[String: Any?]] = []
-    for item in items {
-      let key = (item["content"] as? String) ?? String(describing: item)
-      if seen.insert(key).inserted {
-        unique.append(item)
-      }
-    }
-
-    let text = (left["text"] as? String) ?? (right["text"] as? String)
-    let subject = (left["subject"] as? String) ?? (right["subject"] as? String)
-    return [
-      "items": unique,
-      "text": text,
-      "subject": subject,
-    ]
+    return PayloadMerger.merge(left, right)
   }
-
-  // MARK: - File & Metadata Resolution
 
   internal func buildTextItem(_ text: String, subject: String? = nil) -> [String: Any?] {
-    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    let isUrl = !trimmed.contains(" ") &&
-      !trimmed.contains("\n") &&
-      (trimmed.lowercased().hasPrefix("http://") || trimmed.lowercased().hasPrefix("https://"))
-    return [
-      "type": isUrl ? "url" : "text",
-      "content": text,
-      "mimeType": isUrl ? "text/uri-list" : "text/plain",
-      "extra": subject != nil ? ["subject": subject!] : nil,
-    ]
-  }
-
-  private func resolveFileURL(_ url: URL) -> [String: Any?]? {
-    let hasScope = url.startAccessingSecurityScopedResource()
-    defer {
-      if hasScope {
-        url.stopAccessingSecurityScopedResource()
-      }
-    }
-
-    let fileManager = FileManager.default
-    let cacheDir = fileManager.temporaryDirectory.appendingPathComponent(
-      Self.sharedCacheDirName,
-      isDirectory: true
-    )
-    do {
-      if !fileManager.fileExists(atPath: cacheDir.path) {
-        try fileManager.createDirectory(at: cacheDir, withIntermediateDirectories: true)
-      }
-      let fileName = url.lastPathComponent.isEmpty ? "shared_file" : url.lastPathComponent
-      let destURL = cacheDir.appendingPathComponent("\(Int(Date().timeIntervalSince1970 * 1000))_\(fileName)")
-      if fileManager.fileExists(atPath: destURL.path) {
-        try fileManager.removeItem(at: destURL)
-      }
-      try fileManager.copyItem(at: url, to: destURL)
-
-      let attrs = try? fileManager.attributesOfItem(atPath: destURL.path)
-      let fileSize = attrs?[.size] as? Int64
-      let mimeType = Self.detectMimeType(for: destURL)
-      let itemType = Self.classifyMimeType(mimeType)
-
-      return [
-        "type": itemType,
-        "content": destURL.path,
-        "fileName": fileName,
-        "mimeType": mimeType,
-        "fileSize": fileSize,
-      ]
-    } catch {
-      return nil
-    }
+    return MimeClassifier.buildTextItem(text, subject: subject)
   }
 
   public static func detectMimeType(for url: URL) -> String {
-    if let resourceValues = try? url.resourceValues(forKeys: [.contentTypeKey]),
-       let contentType = resourceValues.contentType,
-       let mime = contentType.preferredMIMEType {
-      return mime
-    }
-    let ext = url.pathExtension
-    if !ext.isEmpty,
-       let utType = UTType(filenameExtension: ext),
-       let mime = utType.preferredMIMEType {
-      return mime
-    }
-    return "application/octet-stream"
+    return MimeClassifier.detectMimeType(for: url)
   }
 
   public static func classifyMimeType(_ mimeType: String) -> String {
-    let lower = mimeType.lowercased()
-    if lower.hasPrefix("image/") { return "image" }
-    if lower.hasPrefix("video/") { return "video" }
-    if lower.hasPrefix("audio/") { return "audio" }
-    return "file"
-  }
-
-  private func cleanupTemporaryFiles() -> Bool {
-    let fileManager = FileManager.default
-    let cacheDir = fileManager.temporaryDirectory.appendingPathComponent(
-      Self.sharedCacheDirName,
-      isDirectory: true
-    )
-    var success = true
-    if fileManager.fileExists(atPath: cacheDir.path) {
-      do {
-        try fileManager.removeItem(at: cacheDir)
-      } catch {
-        success = false
-      }
-    }
-
-    let appGroupId = resolveAppGroupId()
-    if let groupURL = fileManager.containerURL(forSecurityApplicationGroupIdentifier: appGroupId) {
-      let groupSharedDir = groupURL.appendingPathComponent(Self.sharedCacheDirName, isDirectory: true)
-      if fileManager.fileExists(atPath: groupSharedDir.path) {
-        try? fileManager.removeItem(at: groupSharedDir)
-      }
-    }
-    return success
+    return MimeClassifier.classifyMimeType(mimeType)
   }
 }

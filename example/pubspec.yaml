@@ -12,6 +12,9 @@ dependencies:
     sdk: flutter
   xue_hua_navite_accept_sharing:
     path: ../
+  xue_hua_file_operations: ^1.7.1
+  xue_hua_adaptive_sliding_layout: ^3.6.3
+  signal_wire: ^1.1.0
   cupertino_icons: ^2.0.0
   material_ui: ^1.13.0
 

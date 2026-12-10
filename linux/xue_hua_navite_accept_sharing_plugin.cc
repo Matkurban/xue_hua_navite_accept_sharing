@@ -1,11 +1,11 @@
 #include "include/xue_hua_navite_accept_sharing/xue_hua_navite_accept_sharing_plugin.h"
 
 #include <flutter_linux/flutter_linux.h>
-#include <gio/gio.h>
 #include <gtk/gtk.h>
 
 #include <cstring>
 
+#include "parser/argument_payload_parser.h"
 #include "xue_hua_navite_accept_sharing_plugin_private.h"
 
 #define XUE_HUA_NAVITE_ACCEPT_SHARING_PLUGIN(obj) \
@@ -17,6 +17,8 @@ struct _XueHuaNaviteAcceptSharingPlugin {
   FlValue* initial_payload;
   FlEventChannel* event_channel;
   gboolean events_listening;
+  gboolean has_launched;
+  GPtrArray* pending_events;
 };
 
 G_DEFINE_TYPE(XueHuaNaviteAcceptSharingPlugin,
@@ -26,169 +28,26 @@ G_DEFINE_TYPE(XueHuaNaviteAcceptSharingPlugin,
 // Weak pointer to the registered plugin instance for runner warm-start dispatch.
 static XueHuaNaviteAcceptSharingPlugin* g_plugin_instance = nullptr;
 
-static const gchar* classify_mime_type(const gchar* mime_type) {
-  if (mime_type == nullptr) {
-    return "file";
-  }
-  if (g_str_has_prefix(mime_type, "image/")) {
-    return "image";
-  }
-  if (g_str_has_prefix(mime_type, "video/")) {
-    return "video";
-  }
-  if (g_str_has_prefix(mime_type, "audio/")) {
-    return "audio";
-  }
-  return "file";
-}
-
-static FlValue* build_file_item(const gchar* file_path) {
-  g_autoptr(GFile) gfile = g_file_new_for_path(file_path);
-  g_autoptr(GError) error = nullptr;
-  g_autoptr(GFileInfo) info = g_file_query_info(
-      gfile,
-      G_FILE_ATTRIBUTE_STANDARD_TYPE ","
-      G_FILE_ATTRIBUTE_STANDARD_DISPLAY_NAME ","
-      G_FILE_ATTRIBUTE_STANDARD_CONTENT_TYPE ","
-      G_FILE_ATTRIBUTE_STANDARD_SIZE,
-      G_FILE_QUERY_INFO_NONE, nullptr, &error);
-
-  if (info == nullptr ||
-      g_file_info_get_file_type(info) == G_FILE_TYPE_DIRECTORY) {
-    return nullptr;
+static void flush_pending_events(XueHuaNaviteAcceptSharingPlugin* self) {
+  if (self == nullptr || !self->events_listening ||
+      self->event_channel == nullptr || self->pending_events == nullptr ||
+      self->pending_events->len == 0) {
+    return;
   }
 
-  const gchar* display_name = g_file_info_get_display_name(info);
-  const gchar* content_type = g_file_info_get_content_type(info);
-  g_autofree gchar* mime_type =
-      content_type != nullptr ? g_content_type_get_mime_type(content_type)
-                              : g_strdup("application/octet-stream");
-  goffset file_size = g_file_info_get_size(info);
-  const gchar* item_type = classify_mime_type(mime_type);
-
-  FlValue* item = fl_value_new_map();
-  fl_value_set_string_take(item, "type", fl_value_new_string(item_type));
-  fl_value_set_string_take(item, "content", fl_value_new_string(file_path));
-  if (display_name != nullptr) {
-    fl_value_set_string_take(item, "fileName",
-                             fl_value_new_string(display_name));
-  }
-  if (mime_type != nullptr) {
-    fl_value_set_string_take(item, "mimeType", fl_value_new_string(mime_type));
-  }
-  fl_value_set_string_take(item, "fileSize", fl_value_new_int(file_size));
-  return item;
-}
-
-static FlValue* build_text_item(const gchar* text) {
-  gboolean is_url = g_str_has_prefix(text, "http://") ||
-                    g_str_has_prefix(text, "https://");
-  FlValue* item = fl_value_new_map();
-  fl_value_set_string_take(item, "type",
-                           fl_value_new_string(is_url ? "url" : "text"));
-  fl_value_set_string_take(item, "content", fl_value_new_string(text));
-  fl_value_set_string_take(
-      item, "mimeType",
-      fl_value_new_string(is_url ? "text/uri-list" : "text/plain"));
-  return item;
-}
-
-FlValue* parse_shared_arguments(const gchar* const* args, gint argc) {
-  if (args == nullptr || argc <= 0) {
-    return nullptr;
-  }
-
-  g_autoptr(FlValue) items = fl_value_new_list();
-  g_autofree gchar* shared_text = nullptr;
-
-  for (gint i = 0; i < argc; ++i) {
-    const gchar* arg = args[i];
-    if (arg == nullptr || arg[0] == '\0') {
+  for (guint i = 0; i < self->pending_events->len; ++i) {
+    FlValue* payload =
+        static_cast<FlValue*>(g_ptr_array_index(self->pending_events, i));
+    if (payload == nullptr) {
       continue;
     }
-
-    if (g_strcmp0(arg, "--text") == 0 && i + 1 < argc) {
-      const gchar* next_arg = args[++i];
-      if (shared_text == nullptr) {
-        shared_text = g_strdup(next_arg);
-      }
-      fl_value_append_take(items, build_text_item(next_arg));
-      continue;
+    g_autoptr(GError) error = nullptr;
+    if (!fl_event_channel_send(self->event_channel, payload, nullptr, &error)) {
+      g_warning("xue_hua_navite_accept_sharing: failed to flush share event: %s",
+                error != nullptr ? error->message : "unknown");
     }
-
-    if (g_str_has_prefix(arg, "--")) {
-      continue;
-    }
-
-    if (g_str_has_prefix(arg, "file://")) {
-      g_autofree gchar* local_path = g_filename_from_uri(arg, nullptr, nullptr);
-      if (local_path != nullptr &&
-          g_file_test(local_path, G_FILE_TEST_IS_REGULAR)) {
-        FlValue* file_item = build_file_item(local_path);
-        if (file_item != nullptr) {
-          fl_value_append_take(items, file_item);
-          continue;
-        }
-      }
-    }
-
-    if (g_str_has_prefix(arg, "http://") || g_str_has_prefix(arg, "https://")) {
-      fl_value_append_take(items, build_text_item(arg));
-      continue;
-    }
-
-    if (g_file_test(arg, G_FILE_TEST_IS_REGULAR)) {
-      FlValue* file_item = build_file_item(arg);
-      if (file_item != nullptr) {
-        fl_value_append_take(items, file_item);
-        continue;
-      }
-    }
-
-    if (shared_text == nullptr) {
-      shared_text = g_strdup(arg);
-    }
-    fl_value_append_take(items, build_text_item(arg));
   }
-
-  if (fl_value_get_length(items) == 0 && shared_text == nullptr) {
-    return nullptr;
-  }
-
-  FlValue* payload = fl_value_new_map();
-  fl_value_set_string_take(payload, "items", fl_value_ref(items));
-  if (shared_text != nullptr) {
-    fl_value_set_string_take(payload, "text", fl_value_new_string(shared_text));
-  }
-  return payload;
-}
-
-static FlValue* parse_proc_cmdline() {
-  g_autofree gchar* cmdline = nullptr;
-  gsize length = 0;
-  if (!g_file_get_contents("/proc/self/cmdline", &cmdline, &length, nullptr) ||
-      length == 0) {
-    return nullptr;
-  }
-
-  GPtrArray* ptr_array = g_ptr_array_new();
-  gsize offset = 0;
-  gboolean first = TRUE;
-  while (offset < length) {
-    const gchar* token = cmdline + offset;
-    gsize token_len = strlen(token);
-    if (!first && token_len > 0) {
-      g_ptr_array_add(ptr_array, const_cast<gchar*>(token));
-    }
-    first = FALSE;
-    offset += token_len + 1;
-  }
-
-  FlValue* payload = parse_shared_arguments(
-      reinterpret_cast<const gchar* const*>(ptr_array->pdata),
-      static_cast<gint>(ptr_array->len));
-  g_ptr_array_free(ptr_array, TRUE);
-  return payload;
+  g_ptr_array_set_size(self->pending_events, 0);
 }
 
 static void emit_or_store_payload(XueHuaNaviteAcceptSharingPlugin* self,
@@ -207,8 +66,16 @@ static void emit_or_store_payload(XueHuaNaviteAcceptSharingPlugin* self,
     return;
   }
 
-  g_clear_pointer(&self->initial_payload, fl_value_unref);
-  self->initial_payload = payload;
+  if (!self->has_launched && self->initial_payload == nullptr) {
+    self->initial_payload = payload;
+    return;
+  }
+
+  if (self->pending_events != nullptr) {
+    g_ptr_array_add(self->pending_events, payload);
+  } else {
+    fl_value_unref(payload);
+  }
 }
 
 void xue_hua_navite_accept_sharing_plugin_dispatch_arguments(
@@ -221,8 +88,6 @@ void xue_hua_navite_accept_sharing_plugin_dispatch_arguments(
   if (payload == nullptr) {
     return;
   }
-  // When Dart is already listening, this is a warm/hot share.
-  // Otherwise store as cold-start initial payload.
   emit_or_store_payload(g_plugin_instance, payload);
 }
 
@@ -233,6 +98,7 @@ static void xue_hua_navite_accept_sharing_plugin_handle_method_call(
   const gchar* method = fl_method_call_get_name(method_call);
 
   if (strcmp(method, "getInitialSharing") == 0) {
+    self->has_launched = TRUE;
     if (self->initial_payload != nullptr) {
       response = FL_METHOD_RESPONSE(
           fl_method_success_response_new(self->initial_payload));
@@ -241,6 +107,7 @@ static void xue_hua_navite_accept_sharing_plugin_handle_method_call(
       response = FL_METHOD_RESPONSE(fl_method_success_response_new(null_val));
     }
   } else if (strcmp(method, "clearInitialSharing") == 0) {
+    self->has_launched = TRUE;
     g_clear_pointer(&self->initial_payload, fl_value_unref);
     g_autoptr(FlValue) null_val = fl_value_new_null();
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(null_val));
@@ -262,6 +129,7 @@ static void xue_hua_navite_accept_sharing_plugin_dispose(GObject* object) {
     g_plugin_instance = nullptr;
   }
   g_clear_pointer(&self->initial_payload, fl_value_unref);
+  g_clear_pointer(&self->pending_events, g_ptr_array_unref);
   g_clear_object(&self->event_channel);
   G_OBJECT_CLASS(xue_hua_navite_accept_sharing_plugin_parent_class)
       ->dispose(object);
@@ -278,26 +146,31 @@ static void xue_hua_navite_accept_sharing_plugin_init(
   self->initial_payload = parse_proc_cmdline();
   self->event_channel = nullptr;
   self->events_listening = FALSE;
+  self->has_launched = FALSE;
+  self->pending_events = g_ptr_array_new_with_free_func(
+      reinterpret_cast<GDestroyNotify>(fl_value_unref));
 }
 
-static void method_call_cb(FlMethodChannel* channel, FlMethodCall* method_call,
+static void method_call_cb(FlMethodChannel* /*channel*/,
+                           FlMethodCall* method_call,
                            gpointer user_data) {
   XueHuaNaviteAcceptSharingPlugin* plugin =
       XUE_HUA_NAVITE_ACCEPT_SHARING_PLUGIN(user_data);
   xue_hua_navite_accept_sharing_plugin_handle_method_call(plugin, method_call);
 }
 
-static FlMethodErrorResponse* event_listen_cb(FlEventChannel* channel,
-                                              FlValue* args,
+static FlMethodErrorResponse* event_listen_cb(FlEventChannel* /*channel*/,
+                                              FlValue* /*args*/,
                                               gpointer user_data) {
   XueHuaNaviteAcceptSharingPlugin* plugin =
       XUE_HUA_NAVITE_ACCEPT_SHARING_PLUGIN(user_data);
   plugin->events_listening = TRUE;
+  flush_pending_events(plugin);
   return nullptr;
 }
 
-static FlMethodErrorResponse* event_cancel_cb(FlEventChannel* channel,
-                                              FlValue* args,
+static FlMethodErrorResponse* event_cancel_cb(FlEventChannel* /*channel*/,
+                                              FlValue* /*args*/,
                                               gpointer user_data) {
   XueHuaNaviteAcceptSharingPlugin* plugin =
       XUE_HUA_NAVITE_ACCEPT_SHARING_PLUGIN(user_data);

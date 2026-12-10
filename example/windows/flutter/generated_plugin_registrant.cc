@@ -6,9 +6,12 @@
 
 #include "generated_plugin_registrant.h"
 
+#include <xue_hua_file_operations/xue_hua_file_operations_plugin_c_api.h>
 #include <xue_hua_navite_accept_sharing/xue_hua_navite_accept_sharing_plugin_c_api.h>
 
 void RegisterPlugins(flutter::PluginRegistry* registry) {
+  XueHuaFileOperationsPluginCApiRegisterWithRegistrar(
+      registry->GetRegistrarForPlugin("XueHuaFileOperationsPluginCApi"));
   XueHuaNaviteAcceptSharingPluginCApiRegisterWithRegistrar(
       registry->GetRegistrarForPlugin("XueHuaNaviteAcceptSharingPluginCApi"));
 }

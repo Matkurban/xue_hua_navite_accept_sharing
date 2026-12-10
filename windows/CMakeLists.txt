@@ -20,6 +20,10 @@ set(PLUGIN_NAME "xue_hua_navite_accept_sharing_plugin")
 list(APPEND PLUGIN_SOURCES
   "xue_hua_navite_accept_sharing_plugin.cpp"
   "xue_hua_navite_accept_sharing_plugin.h"
+  "parser/argument_payload_parser.cpp"
+  "parser/argument_payload_parser.h"
+  "util/mime_classifier.cpp"
+  "util/mime_classifier.h"
 )
 
 # Define the plugin library target. Its name must not be changed (see comment

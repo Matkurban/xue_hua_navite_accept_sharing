@@ -1,3 +1,13 @@
+## 1.1.0
+
+* Web: guard `navigator.serviceWorker` listener registration in insecure or unsupported browser contexts, and prevent warm-start shares from repopulating `_initialPayload` after `clearInitialSharing()`.
+* Android: resolve `getInitialSharing()` asynchronously on the serial `ioExecutor` (eliminating main-thread blocking and `CountDownLatch` race conditions), shut down `ioExecutor` and clear event state in `onDetachedFromEngine`, and add atomic sequence prefixes to cached filenames to avoid same-millisecond collisions.
+* iOS: prevent duplicate `NotificationCenter` observer registration, continue processing remaining URLs after `acceptsharing://` in `handleOpenURLs`, add UUID prefixes to staged filenames, and run `cleanupTempFiles()` asynchronously off the main thread with error propagation.
+* macOS: unify minimum deployment target to macOS 12.0 across `.podspec` and `Package.swift` (removing redundant `macOS 11.0` availability checks), guard warm-start payloads with `!hasLaunched`, deduplicate `NotificationCenter` observers, continue processing remaining URLs after `acceptsharing://`, and run `cleanupTempFiles()` asynchronously with error propagation.
+* Windows & Linux: queue warm-start payloads until the Dart event-channel listener attaches, tighten `http(s)://` URL classification, and resolve `-Wunused-parameter` compiler warnings.
+* Native: refactor Android, iOS, macOS, Windows, and Linux native implementations into layered subdirectories with one top-level type per file while keeping all public Dart and native entry points backward compatible.
+* Example: refactor the example app with `xue_hua_adaptive_sliding_layout`, `signal_wire`, and `xue_hua_file_operations` (including Web `identifier` support for opening shared Blob URLs).
+
 ## 1.0.9
 
 * Example: skip desktop ProcessInfo-argv cold_start_* integration tests on iOS/Android; add ios_api_smoke_test and shared_models_integration_test for Simulator coverage.
