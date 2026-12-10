@@ -1,19 +1,19 @@
 name: xue_hua_navite_accept_sharing_example
 description: "Demonstrates how to use the xue_hua_navite_accept_sharing plugin."
-publish_to: 'none'
+publish_to: "none"
 version: 1.0.0+1
 
 environment:
   sdk: ^3.13.5
-  flutter: '>=3.47.0'
+  flutter: ">=3.47.0"
 
 dependencies:
   flutter:
     sdk: flutter
   xue_hua_navite_accept_sharing:
     path: ../
-  cupertino_icons: ^1.0.8
-  material_ui: ^1.8.0
+  cupertino_icons: ^2.0.0
+  material_ui: ^1.13.0
 
 dev_dependencies:
   integration_test:

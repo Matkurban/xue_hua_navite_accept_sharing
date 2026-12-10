@@ -14,14 +14,14 @@ topics:
 
 environment:
   sdk: ^3.13.0
-  flutter: '>=3.47.0'
+  flutter: ">=3.47.0"
 
 dependencies:
   flutter:
     sdk: flutter
   flutter_web_plugins:
     sdk: flutter
-  web: ^1.1.1
+  web: ^1.1.2
   plugin_platform_interface: ^2.1.8
 
 dev_dependencies:

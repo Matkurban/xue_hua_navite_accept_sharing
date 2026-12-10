@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "com.kurban.xue_hua_navite_accept_sharing_example"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
