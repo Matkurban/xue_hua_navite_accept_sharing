@@ -18,10 +18,7 @@ void main() {
         SharedItemType.infer(mimeType: 'image/jpeg'),
         SharedItemType.image,
       );
-      expect(
-        SharedItemType.infer(mimeType: 'video/mp4'),
-        SharedItemType.video,
-      );
+      expect(SharedItemType.infer(mimeType: 'video/mp4'), SharedItemType.video);
       expect(
         SharedItemType.infer(mimeType: 'audio/mpeg'),
         SharedItemType.audio,
@@ -49,19 +46,13 @@ void main() {
         SharedItemType.infer(content: 'https://flutter.dev', isFilePath: false),
         SharedItemType.url,
       );
-      expect(
-        SharedItemType.infer(isFilePath: true),
-        SharedItemType.file,
-      );
+      expect(SharedItemType.infer(isFilePath: true), SharedItemType.file);
 
       expect(SharedItemType.fromString('IMAGE'), SharedItemType.image);
       expect(SharedItemType.fromString('Video'), SharedItemType.video);
       expect(SharedItemType.fromString('audio'), SharedItemType.audio);
       expect(
-        SharedItemType.fromString(
-          'unknown',
-          mimeType: 'application/zip',
-        ),
+        SharedItemType.fromString('unknown', mimeType: 'application/zip'),
         SharedItemType.file,
       );
     });

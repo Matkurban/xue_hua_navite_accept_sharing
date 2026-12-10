@@ -55,27 +55,30 @@ void main() {
     );
   });
 
-  test('getInitialSharing, clearInitialSharing, and cleanupTempFiles', () async {
-    const plugin = XueHuaNaviteAcceptSharing();
-    final fakePlatform = MockXueHuaNaviteAcceptSharingPlatform();
-    XueHuaNaviteAcceptSharingPlatform.instance = fakePlatform;
+  test(
+    'getInitialSharing, clearInitialSharing, and cleanupTempFiles',
+    () async {
+      const plugin = XueHuaNaviteAcceptSharing();
+      final fakePlatform = MockXueHuaNaviteAcceptSharingPlatform();
+      XueHuaNaviteAcceptSharingPlatform.instance = fakePlatform;
 
-    final payload = await plugin.getInitialSharing();
-    expect(payload, isNotNull);
-    expect(payload!.isNotEmpty, isTrue);
-    expect(payload.subject, 'Q3 Report');
-    expect(payload.text, 'Quarterly PDF report');
-    expect(payload.files.length, 1);
-    expect(payload.files.first.fileName, 'report.pdf');
-    expect(payload.files.first.mimeType, 'application/pdf');
-    expect(payload.files.first.fileSize, 2048);
+      final payload = await plugin.getInitialSharing();
+      expect(payload, isNotNull);
+      expect(payload!.isNotEmpty, isTrue);
+      expect(payload.subject, 'Q3 Report');
+      expect(payload.text, 'Quarterly PDF report');
+      expect(payload.files.length, 1);
+      expect(payload.files.first.fileName, 'report.pdf');
+      expect(payload.files.first.mimeType, 'application/pdf');
+      expect(payload.files.first.fileSize, 2048);
 
-    await plugin.clearInitialSharing();
-    expect(await plugin.getInitialSharing(), isNull);
+      await plugin.clearInitialSharing();
+      expect(await plugin.getInitialSharing(), isNull);
 
-    await plugin.cleanupTempFiles();
-    expect(fakePlatform.tempFilesCleaned, isTrue);
-  });
+      await plugin.cleanupTempFiles();
+      expect(fakePlatform.tempFilesCleaned, isTrue);
+    },
+  );
 
   test('onSharingReceived emits incoming payloads', () async {
     const plugin = XueHuaNaviteAcceptSharing();

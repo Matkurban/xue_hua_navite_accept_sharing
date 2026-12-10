@@ -35,10 +35,7 @@ class _MyAppState extends State<MyApp> {
     return MaterialApp.router(
       title: 'Accept Sharing Example',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorSchemeSeed: Colors.indigo,
-        useMaterial3: true,
-      ),
+      theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
       routerConfig: appRouter,
     );
   }

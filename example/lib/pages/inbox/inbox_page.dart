@@ -95,12 +95,10 @@ class InboxPage extends StatelessWidget {
                         )
                       : ListView.separated(
                           itemCount: payload.items.length,
-                          separatorBuilder: (_, _) =>
-                              const SizedBox(height: 8),
+                          separatorBuilder: (_, _) => const SizedBox(height: 8),
                           itemBuilder: (BuildContext context, int index) {
                             final SharedMediaItem item = payload.items[index];
-                            final String title =
-                                item.fileName ?? item.content;
+                            final String title = item.fileName ?? item.content;
                             final String subtitle =
                                 '${item.type.name} · '
                                 '${item.mimeType ?? "unknown"} · '

@@ -27,9 +27,13 @@ void main() {
     final exe = Platform.resolvedExecutable;
     final result = await Process.run(exe, <String>['--text', marker]);
     // Secondary activation should hand off and exit promptly.
-    expect(result.exitCode, 0,
-        reason: 'Secondary unique-instance activation should exit 0. '
-            'stderr=${result.stderr}');
+    expect(
+      result.exitCode,
+      0,
+      reason:
+          'Secondary unique-instance activation should exit 0. '
+          'stderr=${result.stderr}',
+    );
 
     // Allow the primary isolate to receive the event channel payload.
     final deadline = DateTime.now().add(const Duration(seconds: 8));
@@ -41,8 +45,11 @@ void main() {
         break;
       }
     }
-    expect(sawMarker, isTrue,
-        reason: 'Running UI should show warm-start text "$marker"');
+    expect(
+      sawMarker,
+      isTrue,
+      reason: 'Running UI should show warm-start text "$marker"',
+    );
 
     final Text status = tester.widget(find.byKey(const Key('statusText')));
     expect(status.data, contains('Received real-time sharing'));
@@ -93,8 +100,12 @@ void main() {
         break;
       }
     }
-    expect(sawMarker, isTrue,
-        reason: 'Running UI should show Share Extension warm-start text "$marker"');
+    expect(
+      sawMarker,
+      isTrue,
+      reason:
+          'Running UI should show Share Extension warm-start text "$marker"',
+    );
 
     final Text status = tester.widget(find.byKey(const Key('statusText')));
     expect(status.data, contains('Received real-time sharing'));
@@ -120,8 +131,11 @@ void main() {
     expect(appBundle.endsWith('.app'), isTrue, reason: appBundle);
 
     final result = await Process.run('open', <String>[path, '-a', appBundle]);
-    expect(result.exitCode, 0,
-        reason: 'open file -a app should succeed. stderr=${result.stderr}');
+    expect(
+      result.exitCode,
+      0,
+      reason: 'open file -a app should succeed. stderr=${result.stderr}',
+    );
 
     final deadline = DateTime.now().add(const Duration(seconds: 10));
     var sawFile = false;
@@ -132,8 +146,11 @@ void main() {
         break;
       }
     }
-    expect(sawFile, isTrue,
-        reason: 'Running UI should show Open-With file hello.txt');
+    expect(
+      sawFile,
+      isTrue,
+      reason: 'Running UI should show Open-With file hello.txt',
+    );
 
     final Text status = tester.widget(find.byKey(const Key('statusText')));
     expect(status.data, contains('Received real-time sharing'));

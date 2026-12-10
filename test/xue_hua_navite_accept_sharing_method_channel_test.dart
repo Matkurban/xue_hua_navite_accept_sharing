@@ -61,24 +61,30 @@ void main() {
         .setMockMethodCallHandler(channel, null);
   });
 
-  test('getInitialSharing deserializes multiple shared files and text', () async {
-    final payload = await platform.getInitialSharing();
-    expect(payload, isNotNull);
-    expect(payload!.items.length, 2);
-    expect(payload.items[0].type, SharedItemType.image);
-    expect(payload.items[0].fileName, 'photo.png');
-    expect(payload.items[1].type, SharedItemType.file);
-    expect(payload.items[1].fileName, 'archive.zip');
-    expect(payload.text, 'Shared 2 files');
-    expect(payload.subject, 'Batch Share');
-  });
+  test(
+    'getInitialSharing deserializes multiple shared files and text',
+    () async {
+      final payload = await platform.getInitialSharing();
+      expect(payload, isNotNull);
+      expect(payload!.items.length, 2);
+      expect(payload.items[0].type, SharedItemType.image);
+      expect(payload.items[0].fileName, 'photo.png');
+      expect(payload.items[1].type, SharedItemType.file);
+      expect(payload.items[1].fileName, 'archive.zip');
+      expect(payload.text, 'Shared 2 files');
+      expect(payload.subject, 'Batch Share');
+    },
+  );
 
-  test('clearInitialSharing and cleanupTempFiles invoke method channel', () async {
-    await platform.clearInitialSharing();
-    expect(clearCalled, isTrue);
-    expect(await platform.getInitialSharing(), isNull);
+  test(
+    'clearInitialSharing and cleanupTempFiles invoke method channel',
+    () async {
+      await platform.clearInitialSharing();
+      expect(clearCalled, isTrue);
+      expect(await platform.getInitialSharing(), isNull);
 
-    await platform.cleanupTempFiles();
-    expect(cleanupCalled, isTrue);
-  });
+      await platform.cleanupTempFiles();
+      expect(cleanupCalled, isTrue);
+    },
+  );
 }

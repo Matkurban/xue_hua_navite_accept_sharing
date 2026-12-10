@@ -89,8 +89,7 @@ class FilePickerPage extends StatelessWidget {
                         )
                       : ListView.separated(
                           itemCount: files.length,
-                          separatorBuilder: (_, _) =>
-                              const SizedBox(height: 8),
+                          separatorBuilder: (_, _) => const SizedBox(height: 8),
                           itemBuilder: (BuildContext context, int index) {
                             final PlatformFile file = files[index];
                             final String pathLabel =

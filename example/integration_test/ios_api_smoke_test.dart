@@ -64,8 +64,14 @@ void main() {
 
     // Document types / URL scheme are configured for receive-share; this
     // smoke only verifies the Dart entry path is wired on this platform.
-    expect(Platform.isIOS || Platform.isAndroid || Platform.isMacOS ||
-            Platform.isWindows || Platform.isLinux || Platform.isFuchsia,
-        isTrue);
+    expect(
+      Platform.isIOS ||
+          Platform.isAndroid ||
+          Platform.isMacOS ||
+          Platform.isWindows ||
+          Platform.isLinux ||
+          Platform.isFuchsia,
+      isTrue,
+    );
   });
 }

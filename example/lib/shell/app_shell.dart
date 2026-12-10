@@ -10,21 +10,13 @@ class AppShell extends StatelessWidget {
 
   static const List<({IconData icon, IconData selectedIcon, String label})>
   _destinations = <({IconData icon, IconData selectedIcon, String label})>[
-    (
-      icon: Icons.inbox_outlined,
-      selectedIcon: Icons.inbox,
-      label: 'Inbox',
-    ),
+    (icon: Icons.inbox_outlined, selectedIcon: Icons.inbox, label: 'Inbox'),
     (
       icon: Icons.folder_open_outlined,
       selectedIcon: Icons.folder_open,
       label: 'Files',
     ),
-    (
-      icon: Icons.help_outline,
-      selectedIcon: Icons.help,
-      label: 'Guide',
-    ),
+    (icon: Icons.help_outline, selectedIcon: Icons.help, label: 'Guide'),
   ];
 
   void _onSelect(int index) {

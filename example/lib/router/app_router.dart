@@ -25,13 +25,10 @@ AdaptiveRouter createAppRouter() {
     },
     routes: <AdaptiveRouteBase>[
       AdaptiveShellRoute(
-        builder: (
-          BuildContext context,
-          AdaptiveShellState shell,
-          Widget child,
-        ) {
-          return AppShell(shell: shell, child: child);
-        },
+        builder:
+            (BuildContext context, AdaptiveShellState shell, Widget child) {
+              return AppShell(shell: shell, child: child);
+            },
         placeholder: (BuildContext context) => const EmptyStateView(
           icon: Icons.touch_app_outlined,
           title: 'Select an Item',
