@@ -1,3 +1,7 @@
+## 1.1.1
+
+* Windows & Linux: add `PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}"` to `target_include_directories(${PLUGIN_NAME})` in `windows/CMakeLists.txt` and `linux/CMakeLists.txt` so subdirectory sources (`parser/*`, `util/*`) resolve plugin-root relative includes without leaking internal headers via `INTERFACE`.
+
 ## 1.1.0
 
 * Web: guard `navigator.serviceWorker` listener registration in insecure or unsupported browser contexts, and prevent warm-start shares from repopulating `_initialPayload` after `clearInitialSharing()`.
