@@ -4,11 +4,14 @@
 #include <gtest/gtest.h>
 #include <windows.h>
 
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <variant>
 #include <vector>
 
+#include "parser/argument_payload_parser.h"
 #include "xue_hua_navite_accept_sharing_plugin.h"
 
 namespace xue_hua_navite_accept_sharing {
@@ -26,7 +29,8 @@ using flutter::MethodResultFunctions;
 
 TEST(XueHuaNaviteAcceptSharingPlugin, BuildPayloadFromArgumentsAndClear) {
   std::vector<std::string> args = {"--text", "https://flutter.dev"};
-  auto payload = XueHuaNaviteAcceptSharingPlugin::BuildPayloadFromArguments(args);
+  auto payload =
+      XueHuaNaviteAcceptSharingPlugin::BuildPayloadFromArguments(args);
   ASSERT_TRUE(payload.has_value());
 
   XueHuaNaviteAcceptSharingPlugin plugin;
@@ -53,7 +57,7 @@ TEST(XueHuaNaviteAcceptSharingPlugin, BuildPayloadFromArgumentsAndClear) {
   plugin.HandleMethodCall(
       MethodCall("clearInitialSharing", std::make_unique<EncodableValue>()),
       std::make_unique<MethodResultFunctions<>>(
-          [](const EncodableValue* result) {}, nullptr, nullptr));
+          [](const EncodableValue*) {}, nullptr, nullptr));
 
   bool is_null_after_clear = false;
   plugin.HandleMethodCall(
@@ -64,6 +68,54 @@ TEST(XueHuaNaviteAcceptSharingPlugin, BuildPayloadFromArgumentsAndClear) {
           },
           nullptr, nullptr));
   EXPECT_TRUE(is_null_after_clear);
+}
+
+TEST(XueHuaNaviteAcceptSharingPlugin, BuildPayloadFromFileUri) {
+  std::error_code ec;
+  auto temp_dir =
+      std::filesystem::temp_directory_path(ec) / L"xue_hua_share_uri_test";
+  ASSERT_FALSE(ec);
+  std::filesystem::create_directories(temp_dir, ec);
+  ASSERT_FALSE(ec);
+
+  auto temp_file = temp_dir / L"hello world.txt";
+  {
+    std::ofstream out(temp_file, std::ios::binary);
+    ASSERT_TRUE(out.is_open());
+    out << "hello file uri";
+  }
+
+  std::string generic_utf8 =
+      ArgumentPayloadParser::WideToUtf8(temp_file.generic_wstring());
+  // Encode spaces as %20 in file:/// URI.
+  std::string uri = "file:///";
+  for (char c : generic_utf8) {
+    if (c == ' ') {
+      uri += "%20";
+    } else {
+      uri.push_back(c);
+    }
+  }
+
+  auto payload =
+      XueHuaNaviteAcceptSharingPlugin::BuildPayloadFromArguments({uri});
+  ASSERT_TRUE(payload.has_value());
+
+  auto items_it = payload->find(EncodableValue("items"));
+  ASSERT_NE(items_it, payload->end());
+  const auto& items = std::get<EncodableList>(items_it->second);
+  ASSERT_EQ(items.size(), 1u);
+
+  const auto& first_item = std::get<EncodableMap>(items[0]);
+  EXPECT_EQ(
+      std::get<std::string>(first_item.at(EncodableValue("type"))), "file");
+  EXPECT_EQ(std::get<std::string>(first_item.at(EncodableValue("fileName"))),
+            "hello world.txt");
+  EXPECT_EQ(std::get<std::string>(first_item.at(EncodableValue("mimeType"))),
+            "text/plain");
+  EXPECT_EQ(std::get<int64_t>(first_item.at(EncodableValue("fileSize"))), 14);
+
+  std::filesystem::remove_all(temp_dir, ec);
 }
 
 }  // namespace test

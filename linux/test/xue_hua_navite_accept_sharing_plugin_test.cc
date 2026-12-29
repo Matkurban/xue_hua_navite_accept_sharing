@@ -61,6 +61,7 @@ TEST(XueHuaNaviteAcceptSharingPlugin, ParseSharedArgumentsEmpty) {
 }
 
 TEST(XueHuaNaviteAcceptSharingPlugin, ParseSharedArgumentsRegularFile) {
+  ASSERT_EQ(g_mkdir_with_parents("/tmp/share_test_assets", 0700), 0);
   const char* path = "/tmp/share_test_assets/hello.txt";
   FILE* f = fopen(path, "we");
   ASSERT_NE(f, nullptr);
@@ -86,6 +87,7 @@ TEST(XueHuaNaviteAcceptSharingPlugin, ParseSharedArgumentsRegularFile) {
 }
 
 TEST(XueHuaNaviteAcceptSharingPlugin, ParseSharedArgumentsFileUri) {
+  ASSERT_EQ(g_mkdir_with_parents("/tmp/share_test_assets", 0700), 0);
   const char* path = "/tmp/share_test_assets/hello.txt";
   FILE* f = fopen(path, "we");
   ASSERT_NE(f, nullptr);

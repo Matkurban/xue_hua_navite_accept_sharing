@@ -219,7 +219,7 @@ class AppDelegate: FlutterAppDelegate {
 ### 2. iOS Share Sheet & Open-In Integration
 
 1. Add `CFBundleDocumentTypes` (`public.item`, `public.content`, `public.data`) and `CFBundleURLTypes` (`acceptsharing`) to `ios/Runner/Info.plist`.
-2. Forward `connectionOptions.urlContexts` and `openURLContexts` to `XueHuaNaviteAcceptSharingPlugin.shared.handleOpenURLs(urls, isInitial: ...)` in `ios/Runner/SceneDelegate.swift`.
+2. When using `FlutterSceneDelegate` in `ios/Runner/SceneDelegate.swift`, cold-start and warm-start URLs are forwarded automatically via `FlutterSceneLifeCycleDelegate` (only call `XueHuaNaviteAcceptSharingPlugin.shared.handleOpenURLs(urls, isInitial: ...)` manually if using a custom `UISceneDelegate` that does not subclass `FlutterSceneDelegate`).
 3. Create an iOS `ShareExtension` target sharing the same App Group (`group.<bundle_id>`), write shared items to `UserDefaults(suiteName: appGroupId)` under key `xue_hua_shared_payload`, and open `acceptsharing://share`.
 
 ### 3. Android Share Menu Integration
@@ -233,4 +233,4 @@ In `android/app/src/main/AndroidManifest.xml`, set `android:launchMode="singleTo
 
 * **Windows**: Copy `example/windows/runner/single_instance.*` and `explorer_registration.*` into the app runner. On startup they register a `shell:sendto` shortcut, a file context-menu verb, and Open with entries for the current exe, and forward later launches with `WM_COPYDATA` (`dwData = 0x58485348`). Explorer's Share panel only lists packaged MSIX Share Targets, so `flutter run` will not appear there. Optional installer: from `example/`, run `fpack build exe` (`example/fpack.yaml`).
 * **Linux**: Configure `Exec=/path/to/app %U` and `MimeType=...` in `~/.local/share/applications/<app>.desktop`.
-* **Web (PWA)**: Add `share_target` (`method: "POST"`, `enctype: "multipart/form-data"`) to `web/manifest.json` and forward multipart form data in the Service Worker via `BroadcastChannel('xue_hua_navite_accept_sharing')`.
+* **Web (PWA)**: Add `share_target` (`method: "POST"`, `enctype: "multipart/form-data"`) to `web/manifest.json` and forward multipart form data in the Service Worker via `BroadcastChannel('xue_hua_navite_accept_sharing')` (or `window.postMessage` with `channel: 'xue_hua_navite_accept_sharing'`).

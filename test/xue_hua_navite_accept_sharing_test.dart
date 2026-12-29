@@ -102,4 +102,16 @@ void main() {
     expect(received.items.first.type, SharedItemType.url);
     expect(received.items.first.content, 'https://flutter.dev');
   });
+
+  test(
+    'SharedPayload.fromMap keeps whitespace-only text empty on round-trip',
+    () {
+      const whitespaceOnly = SharedPayload(text: '   \n\t  ');
+      expect(whitespaceOnly.isEmpty, isTrue);
+
+      final roundTripped = SharedPayload.fromMap(whitespaceOnly.toMap());
+      expect(roundTripped.isEmpty, isTrue);
+      expect(roundTripped.items, isEmpty);
+    },
+  );
 }

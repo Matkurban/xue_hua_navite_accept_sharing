@@ -455,7 +455,6 @@ class ShareViewController: NSViewController {
       // 1. 写入 App Group UserDefaults（正式签名环境）
       if let defaults = UserDefaults(suiteName: self.appGroupId) {
         defaults.set(payload, forKey: self.payloadKey)
-        defaults.synchronize()
       }
 
       // 2. 同时写入临时清单并通过 URL Query 传递 Base64 载荷（兼容本地无证书 Ad-hoc 调试）
@@ -585,38 +584,18 @@ class ShareViewController: NSViewController {
 </array>
 ```
 
-2. **在 `ios/Runner/SceneDelegate.swift` 中转发 URL**：
+2. **`ios/Runner/SceneDelegate.swift` URL 转发说明**：
+
+当 `SceneDelegate` 继承自 Flutter 默认的 `FlutterSceneDelegate` 时，插件已通过 `FlutterSceneLifeCycleDelegate` 自动接收冷启动与热启动的所有 URL / 文件，无需手写额外转发代码：
 
 ```swift
 import Flutter
 import UIKit
-import xue_hua_navite_accept_sharing
 
-class SceneDelegate: FlutterSceneDelegate {
-  override func scene(
-    _ scene: UIScene,
-    willConnectTo session: UISceneSession,
-    options connectionOptions: UIScene.ConnectionOptions
-  ) {
-    super.scene(scene, willConnectTo: session, options: connectionOptions)
-    let urls = connectionOptions.urlContexts.map { $0.url }
-    if !urls.isEmpty {
-      XueHuaNaviteAcceptSharingPlugin.shared.handleOpenURLs(urls, isInitial: true)
-    }
-  }
-
-  override func scene(
-    _ scene: UIScene,
-    openURLContexts URLContexts: Set<UIOpenURLContext>
-  ) {
-    super.scene(scene, openURLContexts: URLContexts)
-    let urls = URLContexts.map { $0.url }
-    if !urls.isEmpty {
-      XueHuaNaviteAcceptSharingPlugin.shared.handleOpenURLs(urls, isInitial: false)
-    }
-  }
-}
+class SceneDelegate: FlutterSceneDelegate {}
 ```
+
+若宿主自定义了不继承 `FlutterSceneDelegate` 的 `UISceneDelegate`，则可手动调用 `XueHuaNaviteAcceptSharingPlugin.shared.handleOpenURLs(urls, isInitial: ...)` 转发（即使同时保留该调用，插件内部也会自动幂等去重，不会重复拷贝或重复触发）。
 
 #### 场景 B：出现在 iOS 系统全局分享面板（Share Sheet）
 
@@ -740,7 +719,7 @@ MimeType=text/plain;image/*;video/*;audio/*;application/pdf;application/octet-st
 
 ### 6. Web (PWA) 系统共享菜单集成（Web Share Target API）
 
-在 `web/manifest.json` 中配置 `share_target`，并配合 Service Worker 拦截 `/_share_target` `POST` 请求通过 `BroadcastChannel('xue_hua_navite_accept_sharing')` 转发，即可在安装 PWA 后出现在系统分享菜单中：
+在 `web/manifest.json` 中配置 `share_target`，并配合 Service Worker 拦截 `/_share_target` `POST` 请求通过 `BroadcastChannel('xue_hua_navite_accept_sharing')`（或携带 `channel: 'xue_hua_navite_accept_sharing'` 的 `window.postMessage`）转发，即可在安装 PWA 后出现在系统分享菜单中：
 
 ```json
 {

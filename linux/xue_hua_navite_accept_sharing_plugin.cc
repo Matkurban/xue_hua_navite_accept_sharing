@@ -66,9 +66,16 @@ static void emit_or_store_payload(XueHuaNaviteAcceptSharingPlugin* self,
     return;
   }
 
-  if (!self->has_launched && self->initial_payload == nullptr) {
-    self->initial_payload = payload;
-    return;
+  if (!self->has_launched) {
+    if (self->initial_payload == nullptr) {
+      self->initial_payload = payload;
+      return;
+    }
+    if (fl_value_equal(self->initial_payload, payload)) {
+      // Ignore duplicate cold-start dispatch matching /proc/self/cmdline.
+      fl_value_unref(payload);
+      return;
+    }
   }
 
   if (self->pending_events != nullptr) {

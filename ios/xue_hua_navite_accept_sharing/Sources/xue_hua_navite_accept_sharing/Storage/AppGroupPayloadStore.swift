@@ -18,7 +18,6 @@ internal final class AppGroupPayloadStore {
     }
 
     userDefaults.removeObject(forKey: SharingConstants.sharedPayloadKey)
-    userDefaults.synchronize()
 
     var payload: [String: Any?] = [:]
     for (k, v) in rawPayload {
@@ -31,6 +30,5 @@ internal final class AppGroupPayloadStore {
     let appGroupId = resolveAppGroupId()
     guard let userDefaults = UserDefaults(suiteName: appGroupId) else { return }
     userDefaults.removeObject(forKey: SharingConstants.sharedPayloadKey)
-    userDefaults.synchronize()
   }
 }

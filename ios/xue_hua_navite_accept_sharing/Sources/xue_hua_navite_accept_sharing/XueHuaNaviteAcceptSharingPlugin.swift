@@ -1,7 +1,12 @@
 import Flutter
 import UIKit
 
-public class XueHuaNaviteAcceptSharingPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
+public class XueHuaNaviteAcceptSharingPlugin:
+  NSObject,
+  FlutterPlugin,
+  FlutterStreamHandler,
+  FlutterSceneLifeCycleDelegate
+{
   public static let shared = XueHuaNaviteAcceptSharingPlugin()
 
   public static let methodChannelName = SharingConstants.methodChannelName
@@ -18,6 +23,8 @@ public class XueHuaNaviteAcceptSharingPlugin: NSObject, FlutterPlugin, FlutterSt
   private var pendingStreamPayloads: [[String: Any?]] = []
   private var hasLaunched = false
   private var isLifecycleObserverRegistered = false
+  private var lastHandledKey: String?
+  private var lastHandledTimestamp: TimeInterval = 0
 
   public static func register(with registrar: FlutterPluginRegistrar) {
     let instance = XueHuaNaviteAcceptSharingPlugin.shared
@@ -33,6 +40,7 @@ public class XueHuaNaviteAcceptSharingPlugin: NSObject, FlutterPlugin, FlutterSt
     registrar.addMethodCallDelegate(instance, channel: methodChannel)
     eventChannel.setStreamHandler(instance)
     registrar.addApplicationDelegate(instance)
+    registrar.addSceneDelegate(instance)
 
     if !instance.isLifecycleObserverRegistered {
       NotificationCenter.default.addObserver(
@@ -56,6 +64,8 @@ public class XueHuaNaviteAcceptSharingPlugin: NSObject, FlutterPlugin, FlutterSt
       result(initialPayload)
     case "clearInitialSharing":
       initialPayload = nil
+      lastHandledKey = nil
+      lastHandledTimestamp = 0
       appGroupStore.clearPayload()
       result(nil)
     case "cleanupTempFiles":
@@ -107,7 +117,33 @@ public class XueHuaNaviteAcceptSharingPlugin: NSObject, FlutterPlugin, FlutterSt
     checkAppGroupPayload(isInitial: !hasLaunched)
   }
 
-  // MARK: - UIApplicationDelegate URL Handling
+  // MARK: - FlutterSceneLifeCycleDelegate URL Handling
+
+  public func scene(
+    _ scene: UIScene,
+    willConnectTo session: UISceneSession,
+    options connectionOptions: UIScene.ConnectionOptions?
+  ) -> Bool {
+    checkAppGroupPayload(isInitial: true)
+    guard let urlContexts = connectionOptions?.urlContexts, !urlContexts.isEmpty else {
+      return false
+    }
+    let urls = urlContexts.map { $0.url }
+    return handleOpenURLs(urls, isInitial: true)
+  }
+
+  public func scene(
+    _ scene: UIScene,
+    openURLContexts URLContexts: Set<UIOpenURLContext>
+  ) -> Bool {
+    guard !URLContexts.isEmpty else {
+      return false
+    }
+    let urls = URLContexts.map { $0.url }
+    return handleOpenURLs(urls, isInitial: !hasLaunched)
+  }
+
+  // MARK: - UIApplicationDelegate URL Handling (Non-Scene Fallback)
 
   public func application(
     _ application: UIApplication,
@@ -129,9 +165,20 @@ public class XueHuaNaviteAcceptSharingPlugin: NSObject, FlutterPlugin, FlutterSt
   }
 
   /// Public entry point that can also be called from `SceneDelegate.scene(_:openURLContexts:)`
-  /// when using `UISceneDelegate` / `FlutterSceneDelegate`.
+  /// when using a custom `UISceneDelegate`. Duplicate calls within the same open cycle are
+  /// coalesced automatically so files are never staged or emitted twice.
   @discardableResult
   public func handleOpenURLs(_ urls: [URL], isInitial: Bool = false) -> Bool {
+    guard !urls.isEmpty else {
+      return false
+    }
+
+    let dedupKey = urls.map { $0.standardized.absoluteString }.sorted().joined(separator: "|")
+    let now = Date().timeIntervalSince1970
+    if dedupKey == lastHandledKey && (now - lastHandledTimestamp) < 1.0 {
+      return true
+    }
+
     var handledItems: [[String: Any?]] = []
     var handledCustomScheme = false
 
@@ -146,8 +193,15 @@ public class XueHuaNaviteAcceptSharingPlugin: NSObject, FlutterPlugin, FlutterSt
     }
 
     guard !handledItems.isEmpty else {
+      if handledCustomScheme {
+        lastHandledKey = dedupKey
+        lastHandledTimestamp = now
+      }
       return handledCustomScheme
     }
+
+    lastHandledKey = dedupKey
+    lastHandledTimestamp = now
 
     let payload: [String: Any?] = [
       "items": handledItems,

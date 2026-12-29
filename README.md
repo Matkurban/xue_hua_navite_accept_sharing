@@ -459,7 +459,6 @@ class ShareViewController: NSViewController {
       // 1. Write App Group UserDefaults (distribution builds with a real signing identity).
       if let defaults = UserDefaults(suiteName: self.appGroupId) {
         defaults.set(payload, forKey: self.payloadKey)
-        defaults.synchronize()
       }
 
       // 2. Also write a temp manifest and pass a Base64 payload in the URL query
@@ -590,38 +589,18 @@ class ShareViewController: NSViewController {
 </array>
 ```
 
-2. **Forward URLs from `ios/Runner/SceneDelegate.swift`**:
+2. **Scene URL forwarding (`ios/Runner/SceneDelegate.swift`)**:
+
+When your `SceneDelegate` subclasses `FlutterSceneDelegate` (the Flutter default), cold-start and warm-start URLs are forwarded to the plugin automatically via `FlutterSceneLifeCycleDelegate` — no custom `SceneDelegate` override is required:
 
 ```swift
 import Flutter
 import UIKit
-import xue_hua_navite_accept_sharing
 
-class SceneDelegate: FlutterSceneDelegate {
-  override func scene(
-    _ scene: UIScene,
-    willConnectTo session: UISceneSession,
-    options connectionOptions: UIScene.ConnectionOptions
-  ) {
-    super.scene(scene, willConnectTo: session, options: connectionOptions)
-    let urls = connectionOptions.urlContexts.map { $0.url }
-    if !urls.isEmpty {
-      XueHuaNaviteAcceptSharingPlugin.shared.handleOpenURLs(urls, isInitial: true)
-    }
-  }
-
-  override func scene(
-    _ scene: UIScene,
-    openURLContexts URLContexts: Set<UIOpenURLContext>
-  ) {
-    super.scene(scene, openURLContexts: URLContexts)
-    let urls = URLContexts.map { $0.url }
-    if !urls.isEmpty {
-      XueHuaNaviteAcceptSharingPlugin.shared.handleOpenURLs(urls, isInitial: false)
-    }
-  }
-}
+class SceneDelegate: FlutterSceneDelegate {}
 ```
+
+If your app uses a custom `UISceneDelegate` that does **not** subclass `FlutterSceneDelegate`, forward incoming URLs manually with `XueHuaNaviteAcceptSharingPlugin.shared.handleOpenURLs(urls, isInitial: ...)` (calls are automatically deduplicated if both paths are active).
 
 #### Case B: Appear in the system Share Sheet
 
@@ -744,7 +723,7 @@ MimeType=text/plain;image/*;video/*;audio/*;application/pdf;application/octet-st
 
 ### 6. Web (PWA) system share menu (Web Share Target API)
 
-Declare `share_target` in `web/manifest.json`. A service worker intercepts `POST` `/_share_target` and forwards the body on `BroadcastChannel('xue_hua_navite_accept_sharing')`. After the PWA is installed, it can appear in the system share menu:
+Declare `share_target` in `web/manifest.json`. A service worker intercepts `POST` `/_share_target` and forwards the body on `BroadcastChannel('xue_hua_navite_accept_sharing')` (or via `window.postMessage` with `channel: 'xue_hua_navite_accept_sharing'`). After the PWA is installed, it can appear in the system share menu:
 
 ```json
 {

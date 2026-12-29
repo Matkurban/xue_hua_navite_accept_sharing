@@ -257,7 +257,7 @@ class SharedPayload {
 
     // If text was provided at the top level without a corresponding text item,
     // ensure it's also accessible via items if items is empty.
-    if (parsedItems.isEmpty && text != null && text.isNotEmpty) {
+    if (parsedItems.isEmpty && text != null && text.trim().isNotEmpty) {
       parsedItems.add(
         SharedMediaItem(
           type: SharedItemType.infer(content: text),

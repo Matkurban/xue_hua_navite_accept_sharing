@@ -1,3 +1,12 @@
+## 1.2.0
+
+* iOS: adopt `FlutterSceneLifeCycleDelegate` (`registrar.addSceneDelegate`) for automatic `UIScene` cold-start and multi-file warm-start URL delivery, add URL batch deduplication in `handleOpenURLs` so manual `SceneDelegate` or `AppDelegate` forwarding never stages or emits duplicate files, and remove legacy `UserDefaults.synchronize()` calls.
+* macOS: replace `NSApplication.activate(ignoringOtherApps:)` (deprecated in macOS 14.0) with `NSApplication.activate()` on macOS 14+, remove leftover `/tmp/xue_hua_accept_sharing/payload.json` manifests when consuming App Group `UserDefaults` payloads, coalesce duplicate warm-start Share Extension deliveries across `didBecomeActive` and `acceptsharing://` URL wakeup, and remove legacy `UserDefaults.synchronize()` calls.
+* Linux: prevent duplicate cold-start share emission on `onSharingReceived` when a unique-instance `GtkApplication` calls `xue_hua_navite_accept_sharing_plugin_dispatch_arguments()` after `/proc/self/cmdline` initialization, and ensure `/tmp/share_test_assets` exists before running Linux C++ file unit tests.
+* Web: require `channel == 'xue_hua_navite_accept_sharing'` on global `window.postMessage` listeners so unrelated third-party page messages are ignored, await Service Worker `xue_hua_request_initial_sharing` responses with a bounded handshake timeout before marking initial sharing settled, and buffer warm-start events received before the first `onSharingReceived` listener attaches.
+* Windows: resolve `file://` URIs (including percent-encoded paths) as file items in `ArgumentPayloadParser` for parity with Linux and macOS.
+* Dart: ignore whitespace-only top-level `text` values in `SharedPayload.fromMap` (and Web payload parsing) so `isEmpty` remains consistent across serialization round-trips.
+
 ## 1.1.1
 
 * Windows & Linux: add `PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}"` to `target_include_directories(${PLUGIN_NAME})` in `windows/CMakeLists.txt` and `linux/CMakeLists.txt` so subdirectory sources (`parser/*`, `util/*`) resolve plugin-root relative includes without leaking internal headers via `INTERFACE`.

@@ -23,28 +23,94 @@ class XueHuaNaviteAcceptSharingWeb extends XueHuaNaviteAcceptSharingPlatform {
     XueHuaNaviteAcceptSharingPlatform.instance = XueHuaNaviteAcceptSharingWeb();
   }
 
-  final StreamController<SharedPayload> _controller =
-      StreamController<SharedPayload>.broadcast();
+  static const String _channelName = 'xue_hua_navite_accept_sharing';
+  static const String _requestInitialType = 'xue_hua_request_initial_sharing';
+  static const Duration _swHandshakeTimeout = Duration(milliseconds: 150);
+
+  late final StreamController<SharedPayload> _controller =
+      StreamController<SharedPayload>.broadcast(
+        onListen: _flushPendingStreamPayloads,
+      );
+  final List<SharedPayload> _pendingStreamPayloads = <SharedPayload>[];
   final List<String> _createdObjectUrls = <String>[];
   web.BroadcastChannel? _broadcastChannel;
   SharedPayload? _initialPayload;
-  bool _initialChecked = false;
+  bool _initialSettled = false;
+  bool _initialCleared = false;
+  Completer<SharedPayload?>? _pendingInitialCompleter;
+  Future<SharedPayload?>? _inFlightInitialRequest;
+
+  void _flushPendingStreamPayloads() {
+    if (!_controller.hasListener || _pendingStreamPayloads.isEmpty) {
+      return;
+    }
+    final queued = List<SharedPayload>.from(_pendingStreamPayloads);
+    _pendingStreamPayloads.clear();
+    for (final payload in queued) {
+      _controller.add(payload);
+    }
+  }
 
   void _handleIncomingPayload(SharedPayload payload) {
-    if (!_initialChecked) {
+    if (!_initialSettled && !_initialCleared) {
       _initialPayload ??= payload;
+      final completer = _pendingInitialCompleter;
+      if (completer != null && !completer.isCompleted) {
+        completer.complete(_initialPayload);
+      }
+      if (_controller.hasListener) {
+        _controller.add(payload);
+      }
+      return;
     }
-    _controller.add(payload);
+
+    if (_controller.hasListener) {
+      _controller.add(payload);
+    } else {
+      _pendingStreamPayloads.add(payload);
+    }
+  }
+
+  void _handleRawMessage(JSAny? data, {required bool requireChannel}) {
+    if (data == null) {
+      return;
+    }
+    final dartObj = data.dartify();
+    if (dartObj is! Map) {
+      return;
+    }
+    final map = dartObj.cast<Object?, Object?>();
+    final channel = map['channel'];
+    if (requireChannel) {
+      if (channel != _channelName) {
+        return;
+      }
+    } else if (channel != null && channel != _channelName) {
+      return;
+    }
+
+    // Ignore our own outbound handshake request if echoed back.
+    if (map['type'] == _requestInitialType) {
+      return;
+    }
+
+    final payload = _parsePayloadMap(map);
+    if (payload != null && payload.isNotEmpty) {
+      _handleIncomingPayload(payload);
+    } else if (channel == _channelName) {
+      // Explicit empty acknowledgment from Service Worker ends handshake early.
+      final completer = _pendingInitialCompleter;
+      if (completer != null && !completer.isCompleted) {
+        completer.complete(_initialPayload);
+      }
+    }
   }
 
   void _initListeners() {
     try {
-      _broadcastChannel = web.BroadcastChannel('xue_hua_navite_accept_sharing');
+      _broadcastChannel = web.BroadcastChannel(_channelName);
       _broadcastChannel!.onmessage = (web.MessageEvent event) {
-        final payload = _parseJsEventData(event.data);
-        if (payload != null && payload.isNotEmpty) {
-          _handleIncomingPayload(payload);
-        }
+        _handleRawMessage(event.data, requireChannel: false);
       }.toJS;
     } catch (_) {
       // BroadcastChannel may not be supported in some restricted contexts.
@@ -55,10 +121,7 @@ class XueHuaNaviteAcceptSharingWeb extends XueHuaNaviteAcceptSharingPlatform {
       (web.Event event) {
         if (event.isA<web.MessageEvent>()) {
           final messageEvent = event as web.MessageEvent;
-          final payload = _parseJsEventData(messageEvent.data);
-          if (payload != null && payload.isNotEmpty) {
-            _handleIncomingPayload(payload);
-          }
+          _handleRawMessage(messageEvent.data, requireChannel: true);
         }
       }.toJS,
     );
@@ -70,10 +133,7 @@ class XueHuaNaviteAcceptSharingWeb extends XueHuaNaviteAcceptSharingPlatform {
         (web.Event event) {
           if (event.isA<web.MessageEvent>()) {
             final messageEvent = event as web.MessageEvent;
-            final payload = _parseJsEventData(messageEvent.data);
-            if (payload != null && payload.isNotEmpty) {
-              _handleIncomingPayload(payload);
-            }
+            _handleRawMessage(messageEvent.data, requireChannel: false);
           }
         }.toJS,
       );
@@ -82,20 +142,7 @@ class XueHuaNaviteAcceptSharingWeb extends XueHuaNaviteAcceptSharingPlatform {
     }
   }
 
-  SharedPayload? _parseJsEventData(JSAny? data) {
-    if (data == null) {
-      return null;
-    }
-    final dartObj = data.dartify();
-    if (dartObj is! Map) {
-      return null;
-    }
-    final map = dartObj.cast<Object?, Object?>();
-    if (map['channel'] != null &&
-        map['channel'] != 'xue_hua_navite_accept_sharing') {
-      return null;
-    }
-
+  SharedPayload? _parsePayloadMap(Map<Object?, Object?> map) {
     final rawItems = map['items'];
     final items = <SharedMediaItem>[];
     if (rawItems is List) {
@@ -160,7 +207,7 @@ class XueHuaNaviteAcceptSharingWeb extends XueHuaNaviteAcceptSharingPlatform {
 
     final text = map['text']?.toString();
     final subject = (map['subject'] ?? map['title'])?.toString();
-    if (items.isEmpty && text != null && text.isNotEmpty) {
+    if (items.isEmpty && text != null && text.trim().isNotEmpty) {
       items.add(
         SharedMediaItem(
           type: SharedItemType.infer(content: text),
@@ -213,20 +260,62 @@ class XueHuaNaviteAcceptSharingWeb extends XueHuaNaviteAcceptSharingPlatform {
     return SharedPayload(items: items, text: text ?? sharedUrl, subject: title);
   }
 
+  Future<SharedPayload?> _requestInitialFromServiceWorker(
+    web.ServiceWorker controller,
+  ) async {
+    final completer = Completer<SharedPayload?>();
+    _pendingInitialCompleter = completer;
+    try {
+      controller.postMessage(
+        <String, String>{
+          'channel': _channelName,
+          'type': _requestInitialType,
+        }.jsify(),
+      );
+      await completer.future.timeout(
+        _swHandshakeTimeout,
+        onTimeout: () => _initialPayload,
+      );
+    } catch (_) {
+      // Ignore if posting to the Service Worker fails.
+    } finally {
+      _initialSettled = true;
+      _pendingInitialCompleter = null;
+      _inFlightInitialRequest = null;
+    }
+    return _initialCleared ? null : _initialPayload;
+  }
+
   @override
   Future<SharedPayload?> getInitialSharing() async {
-    if (!_initialChecked) {
-      _initialChecked = true;
-      _initialPayload ??= _parseUrlQueryParams();
-      try {
-        web.window.navigator.serviceWorker.controller?.postMessage(
-          <String, String>{'type': 'xue_hua_request_initial_sharing'}.jsify(),
-        );
-      } catch (_) {
-        // Ignore if service worker controller is not active.
-      }
+    if (_initialCleared || _initialSettled) {
+      return _initialPayload;
     }
-    return _initialPayload;
+    if (_inFlightInitialRequest != null) {
+      return _inFlightInitialRequest!;
+    }
+
+    _initialPayload ??= _parseUrlQueryParams();
+    if (_initialPayload != null) {
+      _initialSettled = true;
+      return _initialPayload;
+    }
+
+    web.ServiceWorker? swController;
+    try {
+      swController = web.window.navigator.serviceWorker.controller;
+    } catch (_) {
+      // ServiceWorker is unavailable in insecure contexts.
+    }
+
+    if (swController == null) {
+      _initialSettled = true;
+      return _initialPayload;
+    }
+
+    final request = _requestInitialFromServiceWorker(swController);
+    _inFlightInitialRequest = request;
+    return request;
   }
 
   @override
@@ -234,8 +323,13 @@ class XueHuaNaviteAcceptSharingWeb extends XueHuaNaviteAcceptSharingPlatform {
 
   @override
   Future<void> clearInitialSharing() async {
-    _initialChecked = true;
+    _initialCleared = true;
+    _initialSettled = true;
     _initialPayload = null;
+    final completer = _pendingInitialCompleter;
+    if (completer != null && !completer.isCompleted) {
+      completer.complete(null);
+    }
   }
 
   @override

@@ -3,11 +3,93 @@
 #include <windows.h>
 #include <shellapi.h>
 
+#include <cctype>
 #include <filesystem>
+#include <optional>
 
 #include "util/mime_classifier.h"
 
 namespace xue_hua_navite_accept_sharing {
+
+namespace {
+
+int HexDigitValue(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return 10 + (c - 'a');
+  if (c >= 'A' && c <= 'F') return 10 + (c - 'A');
+  return -1;
+}
+
+std::string PercentDecode(const std::string &input) {
+  std::string out;
+  out.reserve(input.size());
+  for (size_t i = 0; i < input.size(); ++i) {
+    if (input[i] == '%' && i + 2 < input.size()) {
+      int hi = HexDigitValue(input[i + 1]);
+      int lo = HexDigitValue(input[i + 2]);
+      if (hi >= 0 && lo >= 0) {
+        out.push_back(static_cast<char>((hi << 4) | lo));
+        i += 2;
+        continue;
+      }
+    }
+    out.push_back(input[i]);
+  }
+  return out;
+}
+
+std::optional<std::filesystem::path> TryResolveFileUriPath(
+    const std::string &arg) {
+  if (!MimeClassifier::StartsWithIgnoreCase(arg, "file://")) {
+    return std::nullopt;
+  }
+
+  std::string rest = arg.substr(7);
+  size_t cut = rest.find_first_of("?#");
+  if (cut != std::string::npos) {
+    rest.erase(cut);
+  }
+  if (rest.empty()) {
+    return std::nullopt;
+  }
+
+  if (MimeClassifier::StartsWithIgnoreCase(rest, "localhost/")) {
+    rest.erase(0, 9);
+  }
+
+  std::string normalized;
+  if (rest[0] == '/') {
+    if (rest.size() >= 3 &&
+        std::isalpha(static_cast<unsigned char>(rest[1])) != 0 &&
+        (rest[2] == ':' || rest[2] == '|')) {
+      // Standard Windows file:///C:/path -> C:/path
+      normalized = rest.substr(1);
+      normalized[1] = ':';
+    } else {
+      normalized = rest;
+    }
+  } else if (rest.size() >= 2 &&
+             std::isalpha(static_cast<unsigned char>(rest[0])) != 0 &&
+             (rest[1] == ':' || rest[1] == '|')) {
+    // Non-standard two-slash drive URI file://C:/path -> C:/path
+    normalized = rest;
+    normalized[1] = ':';
+  } else {
+    // UNC authority URI file://server/share/path -> //server/share/path
+    normalized = "//" + rest;
+  }
+
+  std::string decoded_utf8 = PercentDecode(normalized);
+  if (decoded_utf8.empty()) {
+    return std::nullopt;
+  }
+
+  std::filesystem::path fs_path(ArgumentPayloadParser::Utf8ToWide(decoded_utf8));
+  fs_path.make_preferred();
+  return fs_path;
+}
+
+}  // namespace
 
 std::string ArgumentPayloadParser::WideToUtf8(const std::wstring &wstr) {
   if (wstr.empty()) return std::string();
@@ -95,13 +177,16 @@ std::optional<flutter::EncodableMap> ArgumentPayloadParser::BuildPayload(
     }
 
     if (arg == "--text" && i + 1 < args.size()) {
-      shared_text = args[++i];
+      const std::string &next_text = args[++i];
+      if (shared_text.empty()) {
+        shared_text = next_text;
+      }
       flutter::EncodableMap item;
-      bool is_url = MimeClassifier::IsStrictUrl(shared_text);
+      bool is_url = MimeClassifier::IsStrictUrl(next_text);
       item[flutter::EncodableValue("type")] =
           flutter::EncodableValue(is_url ? "url" : "text");
       item[flutter::EncodableValue("content")] =
-          flutter::EncodableValue(shared_text);
+          flutter::EncodableValue(next_text);
       item[flutter::EncodableValue("mimeType")] =
           flutter::EncodableValue(is_url ? "text/uri-list" : "text/plain");
       items.push_back(flutter::EncodableValue(item));
@@ -119,7 +204,10 @@ std::optional<flutter::EncodableMap> ArgumentPayloadParser::BuildPayload(
     }
 
     std::error_code ec;
-    std::filesystem::path fs_path(Utf8ToWide(arg));
+    auto uri_path = TryResolveFileUriPath(arg);
+    std::filesystem::path fs_path =
+        uri_path.has_value() ? *uri_path
+                             : std::filesystem::path(Utf8ToWide(arg));
     if (std::filesystem::exists(fs_path, ec) &&
         !std::filesystem::is_directory(fs_path, ec)) {
       std::string file_name = WideToUtf8(fs_path.filename().wstring());

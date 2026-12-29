@@ -21,6 +21,8 @@ public class XueHuaNaviteAcceptSharingPlugin: NSObject, FlutterPlugin, FlutterSt
   private var isLifecycleObserverRegistered = false
   private var lastHandledKey: String?
   private var lastHandledTimestamp: TimeInterval = 0
+  private var lastDeliveredSignature: String?
+  private var lastDeliveredTimestamp: TimeInterval = 0
 
   public static func register(with registrar: FlutterPluginRegistrar) {
     let instance = XueHuaNaviteAcceptSharingPlugin.shared
@@ -65,6 +67,10 @@ public class XueHuaNaviteAcceptSharingPlugin: NSObject, FlutterPlugin, FlutterSt
       result(initialPayload)
     case "clearInitialSharing":
       initialPayload = nil
+      lastHandledKey = nil
+      lastHandledTimestamp = 0
+      lastDeliveredSignature = nil
+      lastDeliveredTimestamp = 0
       appGroupStore.clearPayload()
       result(nil)
     case "cleanupTempFiles":
@@ -130,7 +136,11 @@ public class XueHuaNaviteAcceptSharingPlugin: NSObject, FlutterPlugin, FlutterSt
     error: AutoreleasingUnsafeMutablePointer<NSString?>
   ) {
     guard let payload = pasteboardParser.parse(from: pboard) else { return }
-    NSApplication.shared.activate(ignoringOtherApps: true)
+    if #available(macOS 14.0, *) {
+      NSApplication.shared.activate()
+    } else {
+      NSApplication.shared.activate(ignoringOtherApps: true)
+    }
     deliverPayload(payload, isInitial: !hasLaunched)
   }
 
@@ -142,7 +152,7 @@ public class XueHuaNaviteAcceptSharingPlugin: NSObject, FlutterPlugin, FlutterSt
     guard !urls.isEmpty else {
       return false
     }
-    let dedupKey = urls.map { $0.absoluteString }.joined(separator: "|")
+    let dedupKey = urls.map { $0.standardized.absoluteString }.sorted().joined(separator: "|")
     let now = Date().timeIntervalSince1970
     if dedupKey == lastHandledKey && (now - lastHandledTimestamp) < 0.4 {
       return true
@@ -157,8 +167,8 @@ public class XueHuaNaviteAcceptSharingPlugin: NSObject, FlutterPlugin, FlutterSt
     for url in urls {
       if urlParser.isCustomShareScheme(url) {
         if let queryPayload = urlParser.decodePayload(from: url) {
-          deliverPayload(queryPayload, isInitial: treatAsInitial)
           appGroupStore.clearPayload()
+          deliverPayload(queryPayload, isInitial: treatAsInitial)
         } else {
           checkAppGroupPayload(isInitial: treatAsInitial)
         }
@@ -205,6 +215,16 @@ public class XueHuaNaviteAcceptSharingPlugin: NSObject, FlutterPlugin, FlutterSt
         initialPayload = payload
       }
     } else {
+      // Coalesce dual Share Extension wakeup paths (didBecomeActive consuming
+      // App Group / /tmp manifest + acceptsharing://?payload= URL delivery).
+      let signature = Self.payloadSignature(payload)
+      let now = Date().timeIntervalSince1970
+      if signature == lastDeliveredSignature && (now - lastDeliveredTimestamp) < 1.0 {
+        return
+      }
+      lastDeliveredSignature = signature
+      lastDeliveredTimestamp = now
+
       if initialPayload == nil && !hasLaunched {
         initialPayload = payload
       }
@@ -217,6 +237,26 @@ public class XueHuaNaviteAcceptSharingPlugin: NSObject, FlutterPlugin, FlutterSt
         }
       }
     }
+  }
+
+  private static func payloadSignature(_ payload: [String: Any?]) -> String {
+    let text = (payload["text"] as? String) ?? ""
+    let subject = (payload["subject"] as? String) ?? ""
+    var itemKeys: [String] = []
+    if let items = payload["items"] as? [[String: Any?]] {
+      itemKeys = items.map { item in
+        let type = (item["type"] as? String) ?? ""
+        let content = (item["content"] as? String) ?? ""
+        return "\(type):\(content)"
+      }
+    } else if let items = payload["items"] as? [[String: Any]] {
+      itemKeys = items.map { item in
+        let type = (item["type"] as? String) ?? ""
+        let content = (item["content"] as? String) ?? ""
+        return "\(type):\(content)"
+      }
+    }
+    return "\(text)|\(subject)|\(itemKeys.sorted().joined(separator: ";"))"
   }
 
   /// Merges two payloads by appending items and de-duplicating on `content`.

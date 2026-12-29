@@ -104,7 +104,6 @@ class ShareViewController: NSViewController {
       // 1. Save to App Group UserDefaults (when signed with App Group entitlements).
       if let defaults = UserDefaults(suiteName: self.appGroupId) {
         defaults.set(payload, forKey: self.payloadKey)
-        defaults.synchronize()
       }
 
       // 2. Also write fallback manifest and pass base64 payload in URL query so

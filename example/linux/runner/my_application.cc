@@ -110,13 +110,12 @@ static int my_application_command_line(GApplication* application,
   const gboolean is_warm = self->window != nullptr;
   g_application_activate(application);
 
-  // Forward share args into the plugin. On cold start the plugin also reads
-  // /proc/self/cmdline; dispatch keeps warm starts working when a second
-  // Open with / .desktop launch is redirected to this unique instance.
-  if (argc > 1) {
+  // Forward share args into the plugin on warm starts. On cold start the
+  // plugin already reads /proc/self/cmdline during registration.
+  if (is_warm && argc > 1) {
     xue_hua_navite_accept_sharing_plugin_dispatch_arguments(
         const_cast<const gchar* const*>(argv + 1), argc - 1);
-    if (is_warm && self->window != nullptr) {
+    if (self->window != nullptr) {
       gtk_window_present(self->window);
     }
   }

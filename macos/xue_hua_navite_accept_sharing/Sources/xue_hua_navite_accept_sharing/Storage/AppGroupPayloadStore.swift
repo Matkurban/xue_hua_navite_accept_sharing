@@ -12,10 +12,14 @@ internal final class AppGroupPayloadStore {
 
   func consumePayload() -> [String: Any?]? {
     let appGroupId = resolveAppGroupId()
+    let sharedManifestURL = URL(fileURLWithPath: SharingConstants.fallbackManifestPath)
+
     if let userDefaults = UserDefaults(suiteName: appGroupId),
        let rawPayload = userDefaults.dictionary(forKey: SharingConstants.sharedPayloadKey) {
       userDefaults.removeObject(forKey: SharingConstants.sharedPayloadKey)
-      userDefaults.synchronize()
+      // Remove any dual-written fallback manifest so subsequent checks do not
+      // re-deliver the same Share Extension payload.
+      try? FileManager.default.removeItem(at: sharedManifestURL)
 
       var payload: [String: Any?] = [:]
       for (k, v) in rawPayload {
@@ -24,7 +28,6 @@ internal final class AppGroupPayloadStore {
       return payload
     }
 
-    let sharedManifestURL = URL(fileURLWithPath: SharingConstants.fallbackManifestPath)
     if FileManager.default.fileExists(atPath: sharedManifestURL.path),
        let data = try? Data(contentsOf: sharedManifestURL),
        let rawPayload = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
@@ -43,7 +46,6 @@ internal final class AppGroupPayloadStore {
     let appGroupId = resolveAppGroupId()
     if let userDefaults = UserDefaults(suiteName: appGroupId) {
       userDefaults.removeObject(forKey: SharingConstants.sharedPayloadKey)
-      userDefaults.synchronize()
     }
     let sharedManifestURL = URL(fileURLWithPath: SharingConstants.fallbackManifestPath)
     try? FileManager.default.removeItem(at: sharedManifestURL)
